@@ -1,0 +1,167 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../../core/models.dart';
+import '../../core/providers.dart';
+import '../../data/api/xtream_client.dart';
+import '../common/sync_ui.dart';
+import '../home/home_page.dart';
+
+/// Sunucu ekleme/düzenleme (ve ilk kurulum sihirbazı).
+/// Kaynaklar: yerel M3U dosyası, M3U URL'si, Xtream Codes API.
+class ServerFormPage extends ConsumerStatefulWidget {
+  const ServerFormPage({super.key, this.server, this.firstRun = false});
+  final Server? server;
+  final bool firstRun;
+  @override
+  ConsumerState<ServerFormPage> createState() => _State();
+}
+
+class _State extends ConsumerState<ServerFormPage> {
+  late SourceType type = widget.server?.type ?? SourceType.xtream;
+  late final name = TextEditingController(text: widget.server?.name);
+  late final url = TextEditingController(text: widget.server?.url);
+  late final user = TextEditingController(text: widget.server?.username);
+  late final pass = TextEditingController(text: widget.server?.password);
+  String? pickedPath, error;
+  bool busy = false;
+
+  @override
+  void dispose() {
+    for (final c in [name, url, user, pass]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    final r = await FilePicker.platform.pickFiles(type: FileType.any);
+    final path = r?.files.single.path;
+    if (path != null) {
+      setState(() {
+        pickedPath = path;
+        if (name.text.isEmpty) name.text = p.basenameWithoutExtension(path);
+      });
+    }
+  }
+
+  /// Seçilen M3U dosyasını uygulama dizinine kopyalar (önbellek temizlenirse kaybolmasın).
+  Future<String> _import(String src) async {
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(base.path, 'm3u'))..createSync(recursive: true);
+    final dest = p.join(dir.path, '${DateTime.now().millisecondsSinceEpoch}.m3u');
+    await File(src).copy(dest);
+    return dest;
+  }
+
+  Future<void> _save() async {
+    final repo = ref.read(repoProvider);
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      if (name.text.trim().isEmpty) throw Exception('Bir ad girin.');
+      String? path = widget.server?.filePath;
+      switch (type) {
+        case SourceType.xtream:
+          if (url.text.trim().isEmpty || user.text.isEmpty) {
+            throw Exception('Sunucu adresi ve kullanıcı adı gerekli.');
+          }
+          await XtreamClient(url.text, user.text, pass.text).authenticate();
+        case SourceType.m3uUrl:
+          if (!url.text.trim().startsWith('http')) {
+            throw Exception('http:// veya https:// ile başlayan bir adres girin.');
+          }
+        case SourceType.m3uFile:
+          if (pickedPath != null) path = await _import(pickedPath!);
+          if (path == null) throw Exception('Bir M3U/M3U8 dosyası seçin.');
+      }
+      final saved = repo.saveServer(Server(
+        id: widget.server?.id ?? 0,
+        name: name.text.trim(),
+        type: type,
+        url: type == SourceType.m3uFile ? null : url.text.trim(),
+        username: type == SourceType.xtream ? user.text : null,
+        password: type == SourceType.xtream ? pass.text : null,
+        filePath: type == SourceType.m3uFile ? path : null,
+        epgUrl: widget.server?.epgUrl,
+      ));
+      if (!mounted) return;
+      await syncWithDialog(context, ref, saved);
+      if (!mounted) return;
+      if (widget.firstRun) {
+        Navigator.pushReplacement(
+            context, MaterialPageRoute<void>(builder: (_) => HomePage(server: saved)));
+      } else {
+        Navigator.pop(context, saved);
+      }
+    } on StateError catch (e) {
+      setState(() => error = e.message);
+    } catch (e) {
+      setState(() => error = '$e'.replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = widget.server != null;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.firstRun ? 'Kaynak ekleyin' : editing ? 'Sunucuyu düzenle' : 'Sunucu ekle'),
+      ),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        SegmentedButton<SourceType>(
+          segments: const [
+            ButtonSegment(value: SourceType.xtream, label: Text('Xtream'), icon: Icon(Icons.cloud_outlined)),
+            ButtonSegment(value: SourceType.m3uUrl, label: Text('M3U adresi'), icon: Icon(Icons.link)),
+            ButtonSegment(value: SourceType.m3uFile, label: Text('M3U dosyası'), icon: Icon(Icons.folder_open)),
+          ],
+          selected: {type},
+          onSelectionChanged: (s) => setState(() => type = s.first),
+        ),
+        const SizedBox(height: 16),
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'Ad')),
+        if (type != SourceType.m3uFile)
+          TextField(
+            controller: url,
+            keyboardType: TextInputType.url,
+            decoration: InputDecoration(
+                labelText: type == SourceType.xtream ? 'Sunucu adresi (http://host:port)' : 'M3U adresi'),
+          ),
+        if (type == SourceType.xtream) ...[
+          TextField(controller: user, decoration: const InputDecoration(labelText: 'Kullanıcı adı')),
+          TextField(controller: pass, obscureText: true, decoration: const InputDecoration(labelText: 'Şifre')),
+        ],
+        if (type == SourceType.m3uFile)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.attach_file),
+            title: Text(pickedPath == null ? 'Dosya seç' : p.basename(pickedPath!)),
+            subtitle: editing && pickedPath == null ? const Text('Mevcut dosya korunur') : null,
+            onTap: _pick,
+          ),
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ),
+        const SizedBox(height: 20),
+        FilledButton.icon(
+          onPressed: busy ? null : _save,
+          icon: busy
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.check),
+          label: const Text('Kaydet ve içeriği yükle'),
+        ),
+      ]),
+    );
+  }
+}

@@ -1,0 +1,153 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../../core/models.dart';
+import '../../core/util/text.dart';
+import '../net.dart';
+
+class XtreamException implements Exception {
+  XtreamException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+class XtreamCategory {
+  const XtreamCategory(this.id, this.name);
+  final String id, name;
+}
+
+/// Xtream Codes `player_api.php` istemcisi.
+class XtreamClient {
+  XtreamClient(String baseUrl, this.user, this.pass) : base = _normalize(baseUrl);
+  factory XtreamClient.of(Server s) =>
+      XtreamClient(s.url ?? '', s.username ?? '', s.password ?? '');
+
+  final String base, user, pass;
+
+  static String _normalize(String u) {
+    var s = u.trim();
+    if (!s.startsWith('http')) s = 'http://$s';
+    s = s.replaceFirst(RegExp(r'/(player_api|get|xmltv)\.php.*$'), '');
+    return s.replaceFirst(RegExp(r'/+$'), '');
+  }
+
+  Future<dynamic> _get(Map<String, String> q) async {
+    final uri = Uri.parse('$base/player_api.php')
+        .replace(queryParameters: {'username': user, 'password': pass, ...q});
+    final http.Response r;
+    try {
+      r = await http
+          .get(uri, headers: {'User-Agent': kUserAgent})
+          .timeout(const Duration(seconds: 90));
+    } catch (e) {
+      throw XtreamException('Sunucuya ulaşılamadı: $e');
+    }
+    if (r.statusCode != 200) throw XtreamException('Sunucu HTTP ${r.statusCode} döndürdü.');
+    return jsonDecode(utf8.decode(r.bodyBytes, allowMalformed: true));
+  }
+
+  /// Kullanıcı adı/şifre doğrulaması.
+  Future<void> authenticate() async {
+    final j = await _get({});
+    final ui = j is Map ? j['user_info'] : null;
+    if (ui is! Map || '${ui['auth']}' != '1') {
+      throw XtreamException('Giriş başarısız: kullanıcı adı veya şifre hatalı.');
+    }
+    if ('${ui['status']}'.toLowerCase() == 'expired') {
+      throw XtreamException('Abonelik süresi dolmuş.');
+    }
+  }
+
+  static const _actions = {
+    Section.live: ('get_live_categories', 'get_live_streams'),
+    Section.movie: ('get_vod_categories', 'get_vod_streams'),
+    Section.series: ('get_series_categories', 'get_series'),
+  };
+
+  Future<List<XtreamCategory>> categories(Section s) async {
+    final j = await _get({'action': _actions[s]!.$1});
+    if (j is! List) return const [];
+    return [
+      for (final m in j)
+        if (m is Map) XtreamCategory('${m['category_id']}', '${m['category_name']}')
+    ];
+  }
+
+  /// `categoryId` verilirse yalnız o kategori çekilir (düşük bellek modu).
+  Future<List<dynamic>> streams(Section s, {String? categoryId}) async {
+    final j = await _get({
+      'action': _actions[s]!.$2,
+      if (categoryId != null) 'category_id': categoryId,
+    });
+    return j is List ? j : const [];
+  }
+
+  // ───── Oynatma adresleri (veritabanında saklanmaz; oynatırken üretilir) ─────
+  String get _cred => '${Uri.encodeComponent(user)}/${Uri.encodeComponent(pass)}';
+  String liveUrl(String id, {String fmt = 'ts'}) => '$base/live/$_cred/$id.$fmt';
+  String movieUrl(String id, String ext) => '$base/movie/$_cred/$id.$ext';
+  String episodeUrl(String id, String ext) => '$base/series/$_cred/$id.$ext';
+  String get xmltvUrl =>
+      '$base/xmltv.php?username=${Uri.encodeQueryComponent(user)}&password=${Uri.encodeQueryComponent(pass)}';
+
+  // ───── Detay ─────
+  Future<ContentDetail> movieInfo(String id) async {
+    final j = await _get({'action': 'get_vod_info', 'vod_id': id});
+    final info = (j is Map && j['info'] is Map) ? j['info'] as Map : const {};
+    return _detail(info);
+  }
+
+  Future<(ContentDetail, List<Episode>)> seriesInfo(String id) async {
+    final j = await _get({'action': 'get_series_info', 'series_id': id});
+    final map = j is Map ? j : const {};
+    final info = map['info'] is Map ? map['info'] as Map : const {};
+    final eps = <Episode>[];
+
+    void add(int season, dynamic list) {
+      if (list is! List) return;
+      for (final e in list) {
+        if (e is! Map) continue;
+        final inf = e['info'] is Map ? e['info'] as Map : const {};
+        eps.add(Episode(
+          extId: '${e['id']}',
+          season: int.tryParse('${e['season'] ?? season}') ?? season,
+          number: int.tryParse('${e['episode_num']}') ?? eps.length + 1,
+          title: str(e['title']) ?? 'Bölüm',
+          ext: str(e['container_extension']) ?? 'mp4',
+          durationSecs: toInt(inf['duration_secs']),
+          plot: str(inf['plot']),
+          image: str(inf['movie_image']),
+        ));
+      }
+    }
+
+    // `episodes` bazı panellerde {"1":[...]} bazılarında [[...]] gelir.
+    final raw = map['episodes'];
+    if (raw is Map) {
+      raw.forEach((k, v) => add(int.tryParse('$k') ?? 1, v));
+    } else if (raw is List) {
+      for (var i = 0; i < raw.length; i++) {
+        add(i + 1, raw[i]);
+      }
+    }
+    eps.sort((a, b) => a.season != b.season ? a.season - b.season : a.number - b.number);
+    return (_detail(info), eps);
+  }
+
+  static ContentDetail _detail(Map i) {
+    final bd = i['backdrop_path'];
+    final date = str(i['releasedate']) ?? str(i['releaseDate']) ?? str(i['year']);
+    return ContentDetail(
+      plot: str(i['plot']) ?? str(i['description']),
+      rating: str(i['rating']),
+      year: date == null ? null : RegExp(r'(19|20)\d{2}').firstMatch(date)?.group(0),
+      genre: str(i['genre']),
+      duration: str(i['duration']),
+      age: str(i['mpaa_rating']) ?? str(i['age']),
+      poster: str(i['movie_image']) ?? str(i['cover_big']) ?? str(i['cover']),
+      backdrop: bd is List && bd.isNotEmpty ? str(bd.first) : str(bd),
+    );
+  }
+}

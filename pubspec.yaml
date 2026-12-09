@@ -1,0 +1,33 @@
+name: iptv_player
+description: Hafif, hızlı IPTV ve yerel medya oynatıcı.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+# Sürümler yazıldığı andaki uyumlu aralıklardır; `flutter pub upgrade` ile güncelleyin.
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.5.1          # hafif durum yönetimi (kod üretimi yok)
+  media_kit: ^1.1.11                # libmpv tabanlı oynatıcı: HW decode, altyazı/ses izi, reconnect
+  media_kit_video: ^1.2.5
+  media_kit_libs_video: ^1.0.5      # Android/iOS/Windows/Linux/macOS için libmpv paketleri
+  sqlite3: ^2.4.6                   # doğrudan SQLite (isolate içinde toplu içe aktarma için)
+  sqlite3_flutter_libs: ^0.5.24
+  path_provider: ^2.1.4
+  path: ^1.9.0
+  http: ^1.2.2
+  xml: ^6.5.0                       # XMLTV (EPG) akış ayrıştırma
+  file_picker: ^8.1.2
+  crypto: ^3.0.5                    # PIN hash
+  wakelock_plus: ^1.2.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

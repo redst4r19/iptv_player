@@ -1,0 +1,91 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/models.dart';
+import '../../core/providers.dart';
+import '../browse/browse_page.dart';
+import '../common/pin_dialog.dart';
+import '../common/sync_ui.dart';
+import '../epg/epg_page.dart';
+import '../search/search_page.dart';
+import '../servers/server_select_page.dart';
+import '../settings/settings_page.dart';
+
+/// Ana menü: Canlı TV, Dizi, Film, Yayın Rehberi, Yerel Medya.
+class HomePage extends ConsumerWidget {
+  const HomePage({super.key, required this.server});
+  final Server server;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    void go(Widget page) =>
+        Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+
+    final tiles = <(IconData, String, VoidCallback)>[
+      (Icons.live_tv, 'Canlı TV', () => go(BrowsePage(server: server, section: Section.live))),
+      (Icons.tv, 'Dizi', () => go(BrowsePage(server: server, section: Section.series))),
+      (Icons.movie_outlined, 'Film', () => go(BrowsePage(server: server, section: Section.movie))),
+      (Icons.event_note, 'Yayın Rehberi', () => go(EpgPage(server: server))),
+      (Icons.folder_open, 'Yerel Medya',
+          () => go(const BrowsePage(server: Server.local, section: Section.local))),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(server.name),
+        actions: [
+          IconButton(
+            tooltip: 'Ara',
+            icon: const Icon(Icons.search),
+            onPressed: () => go(SearchPage(server: server)),
+          ),
+          IconButton(
+            tooltip: 'Listeyi yenile',
+            icon: const Icon(Icons.sync),
+            onPressed: () => syncWithDialog(context, ref, server),
+          ),
+          IconButton(
+            tooltip: 'Sunucular',
+            icon: const Icon(Icons.dns_outlined),
+            onPressed: () => Navigator.pushReplacement(
+                context, MaterialPageRoute<void>(builder: (_) => const ServerSelectPage())),
+          ),
+          IconButton(
+            tooltip: 'Ayarlar',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () async {
+              // Ayarlar PIN ile korunabilir.
+              if (await askPin(context, ref.read(pinProvider), title: 'Ayarlar için PIN')) {
+                if (context.mounted) go(const SettingsPage());
+              }
+            },
+          ),
+        ],
+      ),
+      body: GridView.extent(
+        maxCrossAxisExtent: 220,
+        padding: const EdgeInsets.all(16),
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        children: [
+          for (var i = 0; i < tiles.length; i++)
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                autofocus: i == 0,
+                onTap: tiles[i].$3,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(tiles[i].$1, size: 44),
+                    const SizedBox(height: 10),
+                    Text(tiles[i].$2, style: Theme.of(context).textTheme.titleMedium),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,94 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:sqlite3/sqlite3.dart' show Database;
+
+import 'models.dart';
+
+/// Anahtar/değer ayarlar (SQLite `settings` tablosu).
+class SettingsStore {
+  SettingsStore(this._db);
+  final Database _db;
+
+  String? read(String k) {
+    final r = _db.select('SELECT value FROM settings WHERE key=?', [k]);
+    return r.isEmpty ? null : r.first['value'] as String?;
+  }
+
+  void write(String k, String? v) => v == null
+      ? _db.execute('DELETE FROM settings WHERE key=?', [k])
+      : _db.execute('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)', [k, v]);
+
+  int _int(String k, int d) => int.tryParse(read(k) ?? '') ?? d;
+  bool _bool(String k, bool d) => (read(k) ?? (d ? '1' : '0')) == '1';
+
+  QualityProfile get quality => QualityProfile.values.firstWhere(
+      (e) => e.name == read('quality'), orElse: () => QualityProfile.balanced);
+  set quality(QualityProfile v) => write('quality', v.name);
+
+  /// Canlı yayın URL biçimi: 'ts' (daha uyumlu/hafif) veya 'm3u8'.
+  String get liveFormat => read('live_format') ?? 'ts';
+  set liveFormat(String v) => write('live_format', v);
+
+  /// Düşük bellek modu: Xtream içeriğini kategori kategori çeker (tepe RAM düşer, süre uzar).
+  bool get lowMemorySync => _bool('low_mem_sync', false);
+  set lowMemorySync(bool v) => write('low_mem_sync', v ? '1' : '0');
+
+  SubStyle get subStyle => SubStyle(
+        color: _int('sub_color', 0xFFFFFFFF),
+        size: _int('sub_size', 32).toDouble(),
+        box: _bool('sub_box', true),
+      );
+  set subStyle(SubStyle s) {
+    write('sub_color', '${s.color}');
+    write('sub_size', '${s.size.round()}');
+    write('sub_box', s.box ? '1' : '0');
+  }
+}
+
+/// 4 haneli ebeveyn PIN'i. Tuzlu SHA-256 saklar.
+/// NOT: 4 hane çevrimdışı kaba kuvvete dayanıklı değildir; bu bir ebeveyn
+/// kolaylığıdır, güvenlik sınırı değildir.
+class PinService {
+  PinService(this._s);
+  final SettingsStore _s;
+  final _unlocked = <int>{}; // oturum boyunca açılmış kategori id'leri (yalnız RAM)
+  int _fails = 0;
+  DateTime? _lockedUntil;
+
+  bool get isSet => _s.read('pin_hash') != null;
+  bool get isLockedOut =>
+      _lockedUntil != null && DateTime.now().isBefore(_lockedUntil!);
+
+  String _hash(String salt, String pin) =>
+      sha256.convert(utf8.encode('$salt:$pin')).toString();
+
+  void setPin(String pin) {
+    final salt = Random.secure().nextInt(1 << 32).toRadixString(16);
+    _s.write('pin_salt', salt);
+    _s.write('pin_hash', _hash(salt, pin));
+    _unlocked.clear();
+  }
+
+  void clear() {
+    _s.write('pin_salt', null);
+    _s.write('pin_hash', null);
+  }
+
+  bool verify(String pin) {
+    if (isLockedOut) return false;
+    final ok = _hash(_s.read('pin_salt') ?? '', pin) == _s.read('pin_hash');
+    if (ok) {
+      _fails = 0;
+    } else if (++_fails >= 5) {
+      // 5 hatalı denemeden sonra 30 sn bekleme
+      _lockedUntil = DateTime.now().add(const Duration(seconds: 30));
+      _fails = 0;
+    }
+    return ok;
+  }
+
+  bool isUnlocked(int categoryId) => _unlocked.contains(categoryId);
+  void markUnlocked(int categoryId) => _unlocked.add(categoryId);
+}

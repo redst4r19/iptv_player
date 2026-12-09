@@ -1,0 +1,127 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/models.dart';
+import '../../core/providers.dart';
+import '../common/pin_dialog.dart';
+import '../common/widgets.dart';
+import 'backup_service.dart';
+
+class SettingsPage extends ConsumerStatefulWidget {
+  const SettingsPage({super.key});
+  @override
+  ConsumerState<SettingsPage> createState() => _State();
+}
+
+class _State extends ConsumerState<SettingsPage> {
+  Future<void> _export() async {
+    final json = const JsonEncoder.withIndent('  ').convert(BackupService.export(ref.read(repoProvider)));
+    final bytes = Uint8List.fromList(utf8.encode(json));
+    final path = await FilePicker.platform.saveFile(
+      dialogTitle: 'Yedeği kaydet',
+      fileName: 'iptv_yedek.json',
+      bytes: bytes, // mobilde dosyayı bu yazar
+    );
+    // Masaüstünde saveFile yalnız yol döndürür; dosyayı biz yazarız.
+    if (path != null && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+      await File(path).writeAsBytes(bytes);
+    }
+    if (mounted && path != null) snack(context, 'Yedek kaydedildi. Dosyada şifreler açık yazılıdır; paylaşmayın.');
+  }
+
+  Future<void> _import() async {
+    final r = await FilePicker.platform.pickFiles(type: FileType.any, withData: true);
+    final f = r?.files.single;
+    if (f == null) return;
+    try {
+      final bytes = f.bytes ?? await File(f.path!).readAsBytes();
+      final n = BackupService.import(
+          ref.read(repoProvider), jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>);
+      if (mounted) {
+        snack(context, 'Geri yüklendi ($n sunucu eklendi). İçeriği görmek için listeyi yenileyin.');
+      }
+    } catch (e) {
+      if (mounted) snack(context, 'Yedek okunamadı: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.read(settingsProvider);
+    final pin = ref.read(pinProvider);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ayarlar')),
+      body: ListView(children: [
+        const ListTile(title: Text('Oynatma')),
+        ListTile(
+          title: const Text('Görüntü iyileştirme'),
+          subtitle: const Text('Cihaz zorlanırsa otomatik olarak bir alt seviyeye iner.'),
+          trailing: DropdownButton<QualityProfile>(
+            value: s.quality,
+            items: [for (final q in QualityProfile.values) DropdownMenuItem(value: q, child: Text(q.label))],
+            onChanged: (q) => setState(() => s.quality = q ?? s.quality),
+          ),
+        ),
+        ListTile(
+          title: const Text('Canlı yayın biçimi'),
+          subtitle: const Text('TS çoğu panelde en uyumlu/hafif seçenektir.'),
+          trailing: DropdownButton<String>(
+            value: s.liveFormat,
+            items: const [
+              DropdownMenuItem(value: 'ts', child: Text('TS')),
+              DropdownMenuItem(value: 'm3u8', child: Text('M3U8 (HLS)')),
+            ],
+            onChanged: (v) => setState(() => s.liveFormat = v ?? 'ts'),
+          ),
+        ),
+        SwitchListTile(
+          title: const Text('Düşük bellek modu'),
+          subtitle: const Text('Büyük Xtream listelerini kategori kategori çeker: daha az RAM, daha uzun süre.'),
+          value: s.lowMemorySync,
+          onChanged: (v) => setState(() => s.lowMemorySync = v),
+        ),
+        const Divider(),
+        const ListTile(title: Text('Ebeveyn kontrolü')),
+        ListTile(
+          leading: const Icon(Icons.lock_outline),
+          title: Text(pin.isSet ? 'PIN\'i değiştir' : 'PIN belirle'),
+          subtitle: const Text('Kategorileri, kategori düzenleme ekranından kilitleyebilirsiniz.'),
+          onTap: () async {
+            if (pin.isSet && !await askPin(context, pin, title: 'Mevcut PIN')) return;
+            if (!mounted) return;
+            await createPin(context, pin);
+            if (mounted) setState(() {});
+          },
+        ),
+        if (pin.isSet)
+          ListTile(
+            leading: const Icon(Icons.lock_open),
+            title: const Text('PIN\'i kaldır'),
+            onTap: () async {
+              if (!await askPin(context, pin, title: 'PIN\'i kaldırmak için girin')) return;
+              pin.clear();
+              if (mounted) setState(() {});
+            },
+          ),
+        const Divider(),
+        const ListTile(title: Text('Yedekleme')),
+        ListTile(
+          leading: const Icon(Icons.upload_file),
+          title: const Text('Ayarları yedekle (JSON)'),
+          subtitle: const Text('Sunucu profilleri, favoriler, kategori sırası/gizleme/kilitleri'),
+          onTap: _export,
+        ),
+        ListTile(
+          leading: const Icon(Icons.download),
+          title: const Text('Yedekten geri yükle'),
+          onTap: _import,
+        ),
+      ]),
+    );
+  }
+}

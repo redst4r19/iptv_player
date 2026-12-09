@@ -105,4 +105,3 @@ ve `BuiltinChannels.providers` listesine bir `ChannelProvider` ekleyin. Bayrak k
 6. İlerleme yüzdeli eşitleme göstergesi, FTS5 ile daha hızlı arama, diske görsel önbelleği.
 7. Xtream'de IMDb kimliği her zaman gelmez; detaydaki puan sunucunun verdiği değerdir.
 8. 4 haneli PIN bir ebeveyn kolaylığıdır, güvenlik sınırı değildir. Yedek JSON'unda sunucu şifreleri düz metindir.
-
