@@ -29,8 +29,44 @@ jobs:
       - name: Generate Android platform
         run: flutter create --platforms=android .
 
+      - name: Install Android SDK 36
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" || true
+
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Fix Android compileSdk
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          for filename in [
+              "android/app/build.gradle.kts",
+              "android/app/build.gradle",
+          ]:
+              p = Path(filename)
+              if not p.exists():
+                  continue
+
+              s = p.read_text()
+
+              import re
+              s = re.sub(
+                  r'compileSdk\s*=\s*flutter\.compileSdkVersion',
+                  'compileSdk = 36',
+                  s
+              )
+              s = re.sub(
+                  r'compileSdkVersion\s+flutter\.compileSdkVersion',
+                  'compileSdkVersion 36',
+                  s
+              )
+
+              p.write_text(s)
+              print(f"Updated {filename}")
+          PY
 
       - name: Build APK
         run: flutter build apk --release
