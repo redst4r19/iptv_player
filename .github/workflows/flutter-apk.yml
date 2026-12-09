@@ -31,9 +31,12 @@ jobs:
 
       - name: Configure Android network
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
 
-          manifest = Path(
-              "android/app/src/main/AndroidManifest.xml"
+          sed -i '/<application/i\
+          \    <uses-permission android:name="android.permission.INTERNET" />\
+          \    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />' "$MANIFEST"
+
+          sed -i 's/<application/<application android:usesCleartextTraffic="true"/' "$MANIFEST"
+
+          echo "Android network permissions configured"
