@@ -1,34 +1,39 @@
-      - name: Configure Android Internet Access
+name: Flutter APK Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download source code
+        uses: actions/checkout@v4
+
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Android platform
+        run: flutter create --platforms=android .
+
+      - name: Configure Android network
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import xml.etree.ElementTree as ET
 
           manifest = Path(
               "android/app/src/main/AndroidManifest.xml"
-          )
-
-          content = manifest.read_text()
-
-          permissions = """
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-          """
-
-          if 'android.permission.INTERNET' not in content:
-              content = content.replace(
-                  "<application",
-                  permissions + "\n    <application",
-                  1
-              )
-
-          if 'android:usesCleartextTraffic=' not in content:
-              content = content.replace(
-                  "<application",
-                  '<application android:usesCleartextTraffic="true"',
-                  1
-              )
-
-          manifest.write_text(content)
-
-          print("Android internet permissions configured.")
-          PY
