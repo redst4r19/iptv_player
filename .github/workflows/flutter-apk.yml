@@ -1,4 +1,4 @@
-name: Flutter APK Build
+name: Tamga Play APK Build
 
 on:
   workflow_dispatch:
