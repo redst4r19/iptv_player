@@ -23,8 +23,12 @@ jobs:
           allowed = {".dart", ".yaml", ".yml", ".gradle", ".kts"}
 
           excluded_dirs = {
-              ".git", ".dart_tool", ".github",
-              "build", ".gradle", ".idea"
+              ".git",
+              ".dart_tool",
+              ".github",
+              "build",
+              ".gradle",
+              ".idea"
           }
 
           excluded_files = {
@@ -36,4 +40,35 @@ jobs:
           files = sorted(
               p for p in root.rglob("*")
               if p.is_file()
-              
+              and p.suffix in allowed
+              and p.name not in excluded_files
+              and not any(
+                  part in excluded_dirs
+                  for part in p.parts
+              )
+          )
+
+          with output.open("w", encoding="utf-8") as f:
+              for p in files:
+                  f.write("\n" + "=" * 80 + "\n")
+                  f.write(f"FILE: {p.as_posix()}\n")
+                  f.write("=" * 80 + "\n\n")
+
+                  try:
+                      f.write(p.read_text(encoding="utf-8"))
+                  except UnicodeDecodeError:
+                      f.write("[Unable to decode file]")
+
+                  f.write("\n")
+
+          print(f"Exported {len(files)} files")
+          print(f"Output: {output}")
+          PY
+
+      - name: Upload source code
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPTV-SOURCE-CODE
+          path: IPTV_SOURCE_CODE.txt
+          if-no-files-found: error
+          retention-days: 7
