@@ -1,0 +1,39 @@
+name: Export Flutter Source Code
+
+on:
+  workflow_dispatch:
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v5
+
+      - name: Export source files
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path(".")
+          output = Path("IPTV_SOURCE_CODE.txt")
+
+          allowed = {".dart", ".yaml", ".yml", ".gradle", ".kts"}
+
+          excluded_dirs = {
+              ".git", ".dart_tool", ".github",
+              "build", ".gradle", ".idea"
+          }
+
+          excluded_files = {
+              "pubspec.lock",
+              "local.properties",
+              "key.properties"
+          }
+
+          files = sorted(
+              p for p in root.rglob("*")
+              if p.is_file()
+              
