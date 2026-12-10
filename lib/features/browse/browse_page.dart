@@ -39,6 +39,8 @@ class BrowsePage extends ConsumerStatefulWidget {
 class _State extends ConsumerState<BrowsePage> {
   late final ContentRepo repo = ref.read(repoProvider);
   late final PinService pin = ref.read(pinProvider);
+  late final SettingsStore prefs = ref.read(settingsProvider);
+  String get _lastCategoryKey => 'last_category_${server.id}_${section.name}';
   late List<RailEntry> rail;
   int sel = 0;
   late PagedSource src;
@@ -78,6 +80,9 @@ class _State extends ConsumerState<BrowsePage> {
       // İlk açılışta kilitsiz ilk gerçek kategoriyi seç (TR kategorileri en başta gelir).
       final i = rail.indexWhere((e) => e.cat != null && !e.cat!.locked);
       sel = i < 0 ? 0 : i;
+      final last = prefs.read(_lastCategoryKey);
+      final remembered = rail.indexWhere((e) => e.cat?.extId == last && !(e.cat?.locked ?? false));
+      if (remembered >= 0) sel = remembered;
     } else {
       sel = math.min(sel, rail.length - 1);
     }
@@ -94,6 +99,7 @@ class _State extends ConsumerState<BrowsePage> {
     if (!mounted) return;
     setState(() {
       sel = i;
+      if (c != null) prefs.write(_lastCategoryKey, c.extId);
       src = PagedSource(repo, rail[i].spec);
       picked.clear();
     });

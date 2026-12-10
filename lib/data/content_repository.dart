@@ -137,6 +137,18 @@ class ContentRepo {
           args: base,
           cap: 60,
         );
+      case ListKind.continueWatching:
+        return (
+          from: 'FROM items i JOIN v_categories c ON c.id=i.category_id AND c.hidden=0 '
+              'WHERE i.server_id=? AND i.section=? AND EXISTS ('
+              'SELECT 1 FROM progress p WHERE '
+              "(p.key = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id) OR (i.section='series' AND substr(p.key,1,length(CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|')) = (CAST(i.server_id AS TEXT) || '|' || i.section || '|' || i.ext_id || '|'))) "
+              'AND p.position_ms>30000 AND p.duration_ms>0 '
+              'AND p.position_ms < p.duration_ms*0.95)',
+          order: 'i.id DESC',
+          args: base,
+          cap: 200,
+        );
       case ListKind.favorites:
         return (
           from: 'FROM favorites f JOIN items i ON i.server_id=f.server_id AND i.section=f.section '
