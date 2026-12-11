@@ -1,74 +1,56 @@
-name: Export Flutter Source Code
+name: Export Tamga Play Source
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - tamga-play-v1
+    paths:
+      - '.github/workflows/export-source.yml'
 
 jobs:
   export:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download repository
+      - name: Download source
         uses: actions/checkout@v5
 
-      - name: Export source files
+      - name: Create source TXT
         shell: bash
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
+          set -euo pipefail
 
-          root = Path(".")
-          output = Path("IPTV_SOURCE_CODE.txt")
+          OUTPUT="TAMGA_PLAY_SOURCE.txt"
+          : > "$OUTPUT"
 
-          allowed = {".dart", ".yaml", ".yml", ".gradle", ".kts"}
+          find lib test -type f -name '*.dart' -print0 |
+          sort -z |
+          while IFS= read -r -d '' file; do
+            echo "========================================" >> "$OUTPUT"
+            echo "FILE: $file" >> "$OUTPUT"
+            echo "========================================" >> "$OUTPUT"
+            cat "$file" >> "$OUTPUT"
+            printf '\n\n' >> "$OUTPUT"
+          done
 
-          excluded_dirs = {
-              ".git",
-              ".dart_tool",
-              ".github",
-              "build",
-              ".gradle",
-              ".idea"
-          }
+          for file in pubspec.yaml analysis_options.yaml; do
+            if [ -f "$file" ]; then
+              echo "========================================" >> "$OUTPUT"
+              echo "FILE: $file" >> "$OUTPUT"
+              echo "========================================" >> "$OUTPUT"
+              cat "$file" >> "$OUTPUT"
+              printf '\n\n' >> "$OUTPUT"
+            fi
+          done
 
-          excluded_files = {
-              "pubspec.lock",
-              "local.properties",
-              "key.properties"
-          }
+          echo "Source export completed"
+          wc -c "$OUTPUT"
 
-          files = sorted(
-              p for p in root.rglob("*")
-              if p.is_file()
-              and p.suffix in allowed
-              and p.name not in excluded_files
-              and not any(
-                  part in excluded_dirs
-                  for part in p.parts
-              )
-          )
-
-          with output.open("w", encoding="utf-8") as f:
-              for p in files:
-                  f.write("\n" + "=" * 80 + "\n")
-                  f.write(f"FILE: {p.as_posix()}\n")
-                  f.write("=" * 80 + "\n\n")
-
-                  try:
-                      f.write(p.read_text(encoding="utf-8"))
-                  except UnicodeDecodeError:
-                      f.write("[Unable to decode file]")
-
-                  f.write("\n")
-
-          print(f"Exported {len(files)} files")
-          print(f"Output: {output}")
-          PY
-
-      - name: Upload source code
+      - name: Upload source TXT
         uses: actions/upload-artifact@v4
         with:
-          name: IPTV-SOURCE-CODE
-          path: IPTV_SOURCE_CODE.txt
+          name: TAMGA-PLAY-SOURCE
+          path: TAMGA_PLAY_SOURCE.txt
           if-no-files-found: error
           retention-days: 7
