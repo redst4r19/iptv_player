@@ -64,7 +64,12 @@ class CatalogWriter {
     double rating = 0,
   }) {
     if (_pending == 0) db.execute('BEGIN');
-    _item.execute([
+
+final series = s == Section.series && url != null
+    ? parseSeriesIdentity(name)
+    : null;
+
+_item.execute([
       serverId, s.name, extId, categoryId, name, fold(name), logo, url,
       epgId?.toLowerCase(), ext, added, rating, stamp,
         series?.key, series?.season, series?.episode,
