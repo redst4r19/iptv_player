@@ -1,11 +1,10 @@
-name: Tamga Play APK Build
+name: Flutter APK Build
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-      - tamga-play-v1
 
 jobs:
   build:
